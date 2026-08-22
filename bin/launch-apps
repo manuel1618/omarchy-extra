@@ -5,6 +5,32 @@
 terminal="uwsm app -- $TERMINAL"
 browser="omarchy-launch-browser"
 
+# Quattro's Hyprland config (and hyprctl's dispatch parsing) moved to Lua:
+# the classic `hyprctl dispatch <dispatcher> <args>` CLI form is gone. It
+# now evaluates whatever follows `dispatch` as Lua source wrapped in
+# `hl.dispatch(...)`, so plain `dispatch workspace 1` / `dispatch exec cmd`
+# are Lua syntax errors that hyprctl reports on stderr and exits non-zero
+# for -- silently, as far as this script's callers were concerned, since
+# every call here was piped to >/dev/null. Nothing this script launched
+# actually ran. The working forms, verified against a live session:
+#   hyprctl dispatch 'hl.dsp.focus({ workspace = "1" })'
+#   hyprctl dispatch 'hl.dsp.exec_cmd("some command")'
+lua_str() {
+    # Escape a value for embedding in a double-quoted Lua string literal.
+    local s=$1
+    s=${s//\\/\\\\}
+    s=${s//\"/\\\"}
+    printf '%s' "$s"
+}
+
+goto_ws() {
+    hyprctl dispatch "hl.dsp.focus({ workspace = \"$(lua_str "$1")\" })" >/dev/null
+}
+
+exec_cmd() {
+    hyprctl dispatch "hl.dsp.exec_cmd(\"$(lua_str "$1")\")" >/dev/null
+}
+
 # Poll until $2 new windows have shown up on workspace $1 (baseline count
 # $3), or give up after $4 * 0.3s. A fixed sleep here was racing slower app
 # starts (cold launches, uwsm scope creation) off their intended workspace:
@@ -24,12 +50,12 @@ wait_for_windows() {
 launch_ws() {
     local ws=$1      # workspace number is the first argument
     shift            # remove workspace number from arguments
-    hyprctl dispatch workspace "$ws" >/dev/null
+    goto_ws "$ws"
     sleep 0.2        # delay to avoid racing
     local before
     before=$(hyprctl clients -j 2>/dev/null | jq "[.[] | select(.workspace.id==$ws)] | length")
     for cmd in "$@"; do
-        hyprctl dispatch exec "$cmd" >/dev/null
+        exec_cmd "$cmd"
     done
     wait_for_windows "$ws" "$#" "$before" 20   # up to ~6s, returns early once all mapped
     sleep 0.3
@@ -61,4 +87,4 @@ launch_ws 7 "omarchy-launch-webapp 'https://teams.microsoft.com/v2/'" "omarchy-l
 launch_ws 9 "uwsm app -- omarchy-windows-vm launch"
 
 # Optional: return to original workspace (here workspace 1)
-hyprctl dispatch workspace 1 >/dev/null
+goto_ws 1
