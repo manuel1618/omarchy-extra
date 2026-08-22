@@ -1,5 +1,5 @@
 #!/bin/bash
-# ~/.local/share/omarchy/bin/launch-apps
+# ~/.local/bin/launch-apps
 # Workspace launcher using hyprctl dispatch exec
 
 terminal="uwsm app -- $TERMINAL"
