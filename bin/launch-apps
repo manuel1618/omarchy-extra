@@ -5,15 +5,34 @@
 terminal="uwsm app -- $TERMINAL"
 browser="omarchy-launch-browser"
 
+# Poll until $2 new windows have shown up on workspace $1 (baseline count
+# $3), or give up after $4 * 0.3s. A fixed sleep here was racing slower app
+# starts (cold launches, uwsm scope creation) off their intended workspace:
+# the next launch_ws call would switch away before the window(s) had
+# mapped, so they landed wherever the active workspace happened to be by
+# then instead.
+wait_for_windows() {
+    local ws="$1" want="$2" before="$3" max_iters="${4:-20}" i now
+    for ((i = 0; i < max_iters; i++)); do
+        now=$(hyprctl clients -j 2>/dev/null | jq "[.[] | select(.workspace.id==$ws)] | length")
+        [[ -n $now && $((now - before)) -ge $want ]] && return 0
+        sleep 0.3
+    done
+    return 1
+}
+
 launch_ws() {
     local ws=$1      # workspace number is the first argument
     shift            # remove workspace number from arguments
     hyprctl dispatch workspace "$ws" >/dev/null
     sleep 0.2        # delay to avoid racing
+    local before
+    before=$(hyprctl clients -j 2>/dev/null | jq "[.[] | select(.workspace.id==$ws)] | length")
     for cmd in "$@"; do
         hyprctl dispatch exec "$cmd" >/dev/null
     done
-    sleep 0.8
+    wait_for_windows "$ws" "$#" "$before" 20   # up to ~6s, returns early once all mapped
+    sleep 0.3
 }
 
 # Workspace 1
